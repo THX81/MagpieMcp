@@ -52,6 +52,27 @@ public static class Startup
                 });
         services.AddSingleton<ISearchService, SearchService>();
 
+        // Fetch service
+        services.AddHttpClient("fetch", httpClient =>
+        {
+            if (!string.IsNullOrWhiteSpace(defaultsSettings.RequestUserAgent))
+            {
+                httpClient.Timeout = TimeSpan.FromSeconds(15);
+                httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(defaultsSettings.RequestUserAgent);
+                httpClient.DefaultRequestHeaders.Add("Accept", "text/html,application/xhtml+xml");
+                httpClient.DefaultRequestHeaders.Add("Accept-Language", "en-GB,en;q=0.9");
+            }
+        })
+        .ConfigurePrimaryHttpMessageHandler(() =>
+            new HttpClientHandler
+            {
+                AllowAutoRedirect = true,
+                MaxAutomaticRedirections = 5,
+                // Do NOT disable SSL verification in production
+                ServerCertificateCustomValidationCallback = null,
+            });
+        services.AddSingleton<IWebFetchService, WebFetchService>();
+
         // Add CORS Services
         if (corsSettings.Enabled)
         {
