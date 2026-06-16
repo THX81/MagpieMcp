@@ -11,6 +11,8 @@ services:
     depends_on:
       searxng:
         condition: service_healthy
+      playwright:
+        condition: service_healthy
     networks:
       - mcp-internal  # Can only talk to SearXNG, no outbound internet
     restart: unless-stopped
@@ -56,11 +58,33 @@ services:
     cap_drop:
       - ALL
 
+  playwright:
+    image: mcr.microsoft.com/playwright:v1.49.0-jammy
+    networks:
+      - searxng-egress  # Needs internet to download browsers/reach sites
+    restart: unless-stopped
+    # Resource limits
+    mem_limit: 512m
+    cpus: 0.5
+    # Security hardening
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m
+      - /home/pwuser:size=128m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "true"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
 networks:
   mcp-internal:
     # Isolated bridge - no outbound internet
     driver: bridge
-    #internal: true
   searxng-egress:
     # Bridge with internet access for SearXNG to reach search engines
     driver: bridge

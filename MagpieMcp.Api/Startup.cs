@@ -10,11 +10,6 @@ public static class Startup
 {
     public static void AddAppServices(this IServiceCollection services, IConfiguration configuration)
     {
-        // Register Defaults settings
-        var defaultsSettings = new DefaultsModel();
-        configuration.GetSection("Defaults").Bind(defaultsSettings);
-        services.AddSingleton(defaultsSettings);
-
         // Register CORS settings
         var corsSettings = new CorsSettingsModel();
         configuration.GetSection("Cors").Bind(corsSettings);
@@ -24,43 +19,37 @@ public static class Startup
         var mcpTools = new McpToolsModel();
         configuration.GetSection("McpTools").Bind(mcpTools);
 
-        // Filter tools to only include enabled tools with valid headers
+        mcpTools.DefaultHeaders = mcpTools.DefaultHeaders
+            .Where(h => !string.IsNullOrWhiteSpace(h.Key))
+            .ToDictionary();
+
         mcpTools.Tools = [.. mcpTools.Tools.Where(t => t.Enabled)];
 
         foreach (var tool in mcpTools.Tools)
         {
-            tool.Headers = tool.Headers
-                .Where(h => !string.IsNullOrWhiteSpace(h.Key))
-                .ToDictionary();
+            // No need to filter headers anymore since we're using the new structure
         }
         services.AddSingleton(mcpTools);
 
+        // Services
+        services.AddSingleton<IToolService, PassOnlyExternalUrlService>();
+        services.AddSingleton<IToolService, InjectionSanitizationService>();
+        services.AddSingleton<IMcpToolsService, McpToolsService>();
 
-        // Search service
-        services.AddHttpClient("search", httpClient =>
-            {
-                if (!string.IsNullOrWhiteSpace(defaultsSettings.RequestUserAgent))
-                {
-                    httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(defaultsSettings.RequestUserAgent);
-                }
-            })
-            .ConfigurePrimaryHttpMessageHandler(() =>
-                new HttpClientHandler
-                {
-                    AllowAutoRedirect = true,
-                    UseCookies = false
-                });
-        services.AddSingleton<ISearchService, SearchService>();
+        // Register new tool services
+        services.AddSingleton<IToolService, HttpService>();
+        services.AddSingleton<IToolService, HtmlSanitizationService>();
+        services.AddSingleton<IToolService, HtmlReadabilityExtractionService>();
+        services.AddSingleton<IToolService, HtmlToMarkdownService>();
+        services.AddSingleton<IToolService, SearXngJsonToMarkdownService>();
 
-        // Fetch service
-        services.AddHttpClient("fetch", httpClient =>
+        // Http Client
+        services.AddHttpClient("default", httpClient =>
         {
-            if (!string.IsNullOrWhiteSpace(defaultsSettings.RequestUserAgent))
+            httpClient.Timeout = TimeSpan.FromSeconds(10);
+            foreach (var header in mcpTools.DefaultHeaders)
             {
-                httpClient.Timeout = TimeSpan.FromSeconds(15);
-                httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(defaultsSettings.RequestUserAgent);
-                httpClient.DefaultRequestHeaders.Add("Accept", "text/html,application/xhtml+xml");
-                httpClient.DefaultRequestHeaders.Add("Accept-Language", "en-GB,en;q=0.9");
+                httpClient.DefaultRequestHeaders.Add(header.Key, header.Value);
             }
         })
         .ConfigurePrimaryHttpMessageHandler(() =>
@@ -71,7 +60,6 @@ public static class Startup
                 // Do NOT disable SSL verification in production
                 ServerCertificateCustomValidationCallback = null,
             });
-        services.AddSingleton<IWebFetchService, WebFetchService>();
 
         // Add CORS Services
         if (corsSettings.Enabled)
@@ -94,11 +82,6 @@ public static class Startup
         var mcpBuilder = services.AddMcpServer()
             .WithHttpTransport(options => options.Stateless = true);
 
-        // Dynamically register a tool for each enabled config entry.
-        // We use the service provider created earlier to let McpServerTool.Create
-        // know which parameters are DI-resolvable (excluded from the tool's JSON schema).
-
-
         // Build service provider to resolve configuration instances
         #pragma warning disable ASP0000 // Intentional: needed to resolve configuration
         var serviceProvider = services.BuildServiceProvider();
@@ -106,16 +89,16 @@ public static class Startup
 
         var dynamicTools = mcpTools.Tools.Select(toolConfig =>
         {
-            Task<string> SearchDelegate(
-                ISearchService searchService,
-                [Description("The search query")] string query,
+            Task<string> ToolDelegate(
+                IMcpToolsService toolsService,
+                [Description("The search query or URL")] string input,
                 CancellationToken cancellationToken)
             {
-                return searchService.SearchAsync(query, toolConfig, cancellationToken);
+                return toolsService.ExecuteToolAsync(input, toolConfig, cancellationToken);
             }
 
             return McpServerTool.Create(
-                (Delegate)SearchDelegate,
+                (Delegate)ToolDelegate,
                 new McpServerToolCreateOptions
                 {
                     Name = toolConfig.Name,
