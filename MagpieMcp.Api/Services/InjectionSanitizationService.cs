@@ -15,10 +15,12 @@ public class InjectionSanitizationService(McpToolsModel model, ILogger<Injection
 
     public ToolServiceType ServiceType => ToolServiceType.InjectionSanitizationService;
 
-    public async Task<string> ProcessAsync(string input, ToolStepConfig config, CancellationToken cancellationToken)
+    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(input))
+        {
             return input;
+        }
 
         // Sanitize the content for prompt injection patterns
         var (sanitized, patternsFound) = Sanitise(input);

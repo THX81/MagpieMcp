@@ -6,7 +6,6 @@ builder.Services.AddAppServices(builder.Configuration);
 
 var app = builder.Build();
 
-// Enable CORS Middleware
 // IMPORTANT: This must be placed BEFORE MapMcp() and any other endpoints
 app.UseCors();
 

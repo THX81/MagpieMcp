@@ -23,21 +23,14 @@ public class HtmlToMarkdownService : IToolService
 
     public ToolServiceType ServiceType => ToolServiceType.HtmlToMarkdownService;
 
-    public async Task<string> ProcessAsync(string input, ToolStepConfig config, CancellationToken cancellationToken)
+    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(input))
+        {
             return input;
+        }
 
-        try
-        {
-            var markdown = _mdConverter.Convert(input);
-            return markdown;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "HTML to Markdown conversion failed for input of length {Length}", input.Length);
-            // If conversion fails, return the original input
-            return input;
-        }
+        var markdown = _mdConverter.Convert(input);
+        return markdown;
     }
 }

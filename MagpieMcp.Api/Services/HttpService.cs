@@ -1,7 +1,5 @@
-using System.Text.RegularExpressions;
 using MagpieMcp.Api.Models.Configuration;
 using MagpieMcp.Api.Services.Abstract;
-using Microsoft.AspNetCore.WebUtilities;
 
 namespace MagpieMcp.Api.Services;
 
@@ -11,22 +9,25 @@ public class HttpService(
 {
     public ToolServiceType ServiceType => ToolServiceType.HttpService;
 
-    public async Task<string> ProcessAsync(string input, ToolStepConfig config, CancellationToken cancellationToken)
+    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(config.UrlTemplate))
         {
             throw new ArgumentException("URL template cannot be null or empty", nameof(config.UrlTemplate));
         }
 
+        if (string.IsNullOrWhiteSpace(input))
+        {
+            throw new ArgumentException("URL cannot be null or empty", nameof(input));
+        }
+
         //var encodedQuery = HttpUtility.UrlEncode(query);
         //var encodedQuery = Uri.EscapeDataString(query);
 
-        // Format the URL with the input query
         var url = string.Format(config.UrlTemplate, input);
 
         using var client = httpClientFactory.CreateClient("default");
 
-        // Apply headers from configuration
         if (config.Headers != null)
         {
             foreach (var header in config.Headers)

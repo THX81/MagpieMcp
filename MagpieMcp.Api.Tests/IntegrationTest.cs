@@ -33,10 +33,10 @@ public class IntegrationTest
     }
 
     /// <summary>
-    /// Create a simple tool configuration that uses our PassOnlyExternalUrlService
+    /// Create a simple tool configuration that uses our OnlyExternalUrlService
     /// </summary>
     [Fact]
-    public async Task TestSimpleTool()
+    public async Task TestOnlyExternalUrlService()
     {
         var toolConfig = new McpToolModel
         {
@@ -47,7 +47,7 @@ public class IntegrationTest
             {
                 new ToolStepConfig
                 {
-                    ServiceType = ToolServiceType.PassOnlyExternalUrlService,
+                    ServiceType = ToolServiceType.OnlyExternalUrlService,
                     UrlTemplate = string.Empty,
                     Headers = []
                 }
@@ -62,39 +62,43 @@ public class IntegrationTest
         Assert.Equal(validUrl, result);
 
         // Test invalid URL
-        var invalidUrl = "not-a-url";
-        var result2 = await _mcpToolsService.ExecuteToolAsync(invalidUrl, toolConfig, CancellationToken.None);
+        var partialUrl = "partial-url";
+        var result2 = await _mcpToolsService.ExecuteToolAsync(partialUrl, toolConfig, CancellationToken.None);
 
-        _testOutputHelper.WriteLine($"Invalid URL result: {result2}");
-        Assert.Equal(string.Empty, result2);
+        _testOutputHelper.WriteLine($"Partial URL result: {result2}");
+        Assert.Equal($"https://{partialUrl}", result2);
 
-        // Test blocked scheme
+        // Test blocked scheme - this should throw an exception
         var blockedUrl = "file:///etc/passwd";
-        var result3 = await _mcpToolsService.ExecuteToolAsync(blockedUrl, toolConfig, CancellationToken.None);
+        var exception1 = await Assert.ThrowsAsync<ArgumentException>(() => _mcpToolsService.ExecuteToolAsync(blockedUrl, toolConfig, CancellationToken.None));
+        Assert.Contains("Blocked request scheme", exception1.Message);
 
-        _testOutputHelper.WriteLine($"Blocked URL result: {result3}");
-        Assert.Equal(string.Empty, result3);
-
-        // Test blocked scheme
+        // Test blocked scheme - this should throw an exception
         var localUrl = "https://localhost/";
-        var result4 = await _mcpToolsService.ExecuteToolAsync(localUrl, toolConfig, CancellationToken.None);
+        var exception2 = await Assert.ThrowsAsync<ArgumentException>(() => _mcpToolsService.ExecuteToolAsync(localUrl, toolConfig, CancellationToken.None));
+        Assert.Contains("Blocked request host", exception2.Message);
 
-        _testOutputHelper.WriteLine($"Local URL result: {result4}");
-        Assert.Equal(string.Empty, result3);
-
-        // Test blocked scheme
+        // Test blocked scheme - these should throw exceptions
         var localUrl1 = "https://0.0.0.0/";
-        var result5 = await _mcpToolsService.ExecuteToolAsync(localUrl1, toolConfig, CancellationToken.None);
+        var exception3 = await Assert.ThrowsAsync<ArgumentException>(() => _mcpToolsService.ExecuteToolAsync(localUrl1, toolConfig, CancellationToken.None));
+        Assert.Contains("Blocked request host", exception3.Message);
 
-        _testOutputHelper.WriteLine($"Local URL result: {result5}");
-        Assert.Equal(string.Empty, result5);
-
-        // Test blocked scheme
+        // Test blocked scheme - these should throw exceptions
         var localUrl2 = "https://192.168.0.222/";
-        var result6 = await _mcpToolsService.ExecuteToolAsync(localUrl2, toolConfig, CancellationToken.None);
+        var exception4 = await Assert.ThrowsAsync<ArgumentException>(() => _mcpToolsService.ExecuteToolAsync(localUrl2, toolConfig, CancellationToken.None));
+        Assert.Contains("Blocked request host", exception4.Message);
+    }
 
-        _testOutputHelper.WriteLine($"Local URL result: {result6}");
-        Assert.Equal(string.Empty, result6);
+    [Fact]
+    public async Task TestSearch()
+    {
+        var toolConfig = _mcpTools.Tools.FirstOrDefault(t => t.Name == "web_search");
+
+        var search1 = "latest news from echo24.cz";
+        var result1 = await _mcpToolsService.ExecuteToolAsync(search1, toolConfig, CancellationToken.None);
+        Console.WriteLine($"Search result1: {result1}");
+        _testOutputHelper.WriteLine($"Search result1: {result1}");
+        Assert.NotEmpty(result1);
     }
 
     [Fact]
@@ -103,12 +107,25 @@ public class IntegrationTest
         var toolConfig = _mcpTools.Tools.FirstOrDefault(t => t.Name == "web_fetch");
 
         // Test valid external URL
-        var validUrl = "https://www.wikipedia.com";
-        Console.WriteLine($"validUrl: {validUrl}");
-        var result = await _mcpToolsService.ExecuteToolAsync(validUrl, toolConfig, CancellationToken.None);
+        var validUrl1 = "https://www.echo24.cz/";
+        var result1 = await _mcpToolsService.ExecuteToolAsync(validUrl1, toolConfig, CancellationToken.None);
+        Console.WriteLine($"URL result1: {result1}");
+        _testOutputHelper.WriteLine($"URL result1: {result1}");
+        Assert.NotEmpty(result1);
 
-        _testOutputHelper.WriteLine($"Valid URL result: {result}");
-        Assert.NotEmpty(result);
+        // Test valid external URL
+        var validUrl2 = "https://www.wikipedia.com";
+        var result2 = await _mcpToolsService.ExecuteToolAsync(validUrl2, toolConfig, CancellationToken.None);
+        Console.WriteLine($"URL result2: {result2}");
+        _testOutputHelper.WriteLine($"URL result2: {result2}");
+        Assert.NotEmpty(result2);
+
+        // Test valid external URL
+        var validUrl3 = "https://github.com/strumenta/SmartReader";
+        var result3 = await _mcpToolsService.ExecuteToolAsync(validUrl3, toolConfig, CancellationToken.None);
+        Console.WriteLine($"URL result3: {result3}");
+        _testOutputHelper.WriteLine($"URL result3: {result3}");
+        Assert.NotEmpty(result3);
     }
 
     [Fact]

@@ -1,13 +1,14 @@
+using System.Text.RegularExpressions;
 using AngleSharp;
 using AngleSharp.Html.Parser;
 using MagpieMcp.Api.Models.Configuration;
 using MagpieMcp.Api.Services.Abstract;
-using System.Text.RegularExpressions;
 
 namespace MagpieMcp.Api.Services;
 
-public class HtmlSanitizationService : IToolService
+public partial class HtmlSanitizationService : IToolService
 {
+    private const string _tagsToRemove = "script, style, noscript, iframe, svg, canvas, template, link";
     private readonly ILogger<HtmlSanitizationService> _logger;
 
     public HtmlSanitizationService(ILogger<HtmlSanitizationService> logger)
@@ -17,50 +18,47 @@ public class HtmlSanitizationService : IToolService
 
     public ToolServiceType ServiceType => ToolServiceType.HtmlSanitizationService;
 
-    public async Task<string> ProcessAsync(string input, ToolStepConfig config, CancellationToken cancellationToken)
+    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(input))
-            return input;
-
-        try
         {
-            var parser = new HtmlParser();
-            var doc = await parser.ParseDocumentAsync(input);
+            return input;
+        }
 
-            // Remove script, style, noscript, iframe, svg, canvas, template, link tags
-            var tagsToRemove = "script, style, noscript, iframe, svg, canvas, template, link";
-            var elementsToRemove = doc.QuerySelectorAll(tagsToRemove);
-            foreach (var el in elementsToRemove)
+        var parser = new HtmlParser();
+        var doc = await parser.ParseDocumentAsync(input);
+
+        // Remove script, style, noscript, iframe, svg, canvas, template, link tags
+        var elementsToRemove = doc.QuerySelectorAll(_tagsToRemove);
+        foreach (var el in elementsToRemove)
+        {
+            el.Remove();
+        }
+
+        // Remove elements with display:none or visibility:hidden inline styles
+        var styledElements = doc.QuerySelectorAll("[style]");
+        foreach (var el in styledElements)
+        {
+            var style = el.GetAttribute("style") ?? "";
+            if (HiddenRegex().IsMatch(style))
             {
                 el.Remove();
             }
-
-            // Remove elements with display:none or visibility:hidden inline styles
-            var styledElements = doc.QuerySelectorAll("[style]");
-            foreach (var el in styledElements)
-            {
-                var style = el.GetAttribute("style") ?? "";
-                if (IsHiddenStyle(style))
-                {
-                    el.Remove();
-                }
-            }
-
-            // Remove HTML comments
-            RemoveComments(doc.Body);
-
-            return doc.ToHtml();
         }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "HTML sanitization failed for input of length {Length}", input.Length);
-            return input;
-        }
-    }
 
-    private static bool IsHiddenStyle(string style)
-    {
-        return Regex.IsMatch(style, @"display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0", RegexOptions.IgnoreCase);
+        // Remove HTML comments
+        RemoveComments(doc.Body);
+
+        return doc.ToHtml();
+        // try
+        // {
+
+        // }
+        // catch (Exception ex)
+        // {
+        //     _logger.LogWarning(ex, "HTML sanitization of comments failed for input of length {Length}", input.Length);
+        //     return doc.ToHtml();
+        // }
     }
 
     /// <summary>
@@ -81,7 +79,9 @@ public class HtmlSanitizationService : IToolService
             // Check if current node is a comment and remove it
             if (currentNode.NodeType == AngleSharp.Dom.NodeType.Comment)
             {
-                ((AngleSharp.Dom.IElement)currentNode).Remove();
+                // For comment nodes, we need to call Remove on the parent to remove the comment
+                var parent = currentNode.Parent;
+                parent?.RemoveChild(currentNode);
             }
 
             // Add children to queue for processing
@@ -91,4 +91,7 @@ public class HtmlSanitizationService : IToolService
             }
         }
     }
+
+    [GeneratedRegex(@"display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0", RegexOptions.IgnoreCase, "")]
+    private static partial Regex HiddenRegex();
 }

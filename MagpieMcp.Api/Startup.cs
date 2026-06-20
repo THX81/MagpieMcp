@@ -32,16 +32,16 @@ public static class Startup
         services.AddSingleton(mcpTools);
 
         // Services
-        services.AddSingleton<IToolService, PassOnlyExternalUrlService>();
-        services.AddSingleton<IToolService, InjectionSanitizationService>();
         services.AddSingleton<IMcpToolsService, McpToolsService>();
 
         // Register new tool services
+        services.AddSingleton<IToolService, OnlyExternalUrlService>();
         services.AddSingleton<IToolService, HttpService>();
         services.AddSingleton<IToolService, HtmlSanitizationService>();
         services.AddSingleton<IToolService, HtmlReadabilityExtractionService>();
         services.AddSingleton<IToolService, HtmlToMarkdownService>();
         services.AddSingleton<IToolService, SearXngJsonToMarkdownService>();
+        services.AddSingleton<IToolService, InjectionSanitizationService>();
 
         // Http Client
         services.AddHttpClient("default", httpClient =>
@@ -94,7 +94,14 @@ public static class Startup
                 [Description("The search query or URL")] string input,
                 CancellationToken cancellationToken)
             {
-                return toolsService.ExecuteToolAsync(input, toolConfig, cancellationToken);
+                try
+                {
+                    return toolsService.ExecuteToolAsync(input, toolConfig, cancellationToken);
+                }
+                catch (Exception e)
+                {
+                    return Task.FromResult($"Error from MCP tool: '{e.Message}' From: '{e.Source}'");
+                }
             }
 
             return McpServerTool.Create(

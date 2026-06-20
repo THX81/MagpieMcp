@@ -34,7 +34,7 @@ public class ToolStepConfig
 public enum ToolServiceType
 {
     HttpService,
-    PassOnlyExternalUrlService,
+    OnlyExternalUrlService,
     HtmlSanitizationService,
     HtmlReadabilityExtractionService,
     HtmlToMarkdownService,

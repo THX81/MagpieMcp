@@ -2,7 +2,7 @@ services:
   mcp-api:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: ../Dockerfile
     ports:
       - "5066:5066"
     environment:
