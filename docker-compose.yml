@@ -15,7 +15,7 @@ services:
       - mcp-internal  # Can only talk to SearXNG, no outbound internet
     restart: unless-stopped
     # Resource limits
-    mem_limit: 64m
+    mem_limit: 128m
     cpus: 0.25
     # Security hardening
     read_only: true
