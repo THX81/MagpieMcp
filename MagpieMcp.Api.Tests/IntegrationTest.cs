@@ -126,6 +126,11 @@ public class IntegrationTest
         Console.WriteLine($"URL result3: {result3}");
         _testOutputHelper.WriteLine($"URL result3: {result3}");
         Assert.NotEmpty(result3);
+
+        // Test 404 - this should throw an exception
+        var notFoundUrl = "https://raw.githubusercontent.com/crawl4ai/crawl4ai/main/README.md";
+        var exception2 = await Assert.ThrowsAsync<HttpRequestException>(() => _mcpToolsService.ExecuteToolAsync(notFoundUrl, toolConfig, CancellationToken.None));
+        Assert.Contains("404", exception2.Message);
     }
 
     [Fact]
