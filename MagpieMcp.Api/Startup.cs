@@ -79,7 +79,8 @@ public static class Startup
         }
 
         // MCP Server with dynamic tool registration
-        var mcpBuilder = services.AddMcpServer()
+        var mcpBuilder = services
+            .AddMcpServer()
             .WithHttpTransport(options => options.Stateless = true);
 
         // Build service provider to resolve configuration instances
@@ -100,7 +101,7 @@ public static class Startup
                 }
                 catch (Exception e)
                 {
-                    return Task.FromResult($"Error from MCP tool: '{e.Message}' From: '{e.Source}'");
+                    return Task.FromResult(e.Message);
                 }
             }
 

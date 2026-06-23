@@ -43,7 +43,13 @@ public class HttpService(
         logger.LogInformation("Executing HTTP request for {Url}", url);
 
         var response = await client.GetAsync(url, cancellationToken);
-        response.EnsureSuccessStatusCode();
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var statusCode = (int)response.StatusCode;
+            var reason = response.ReasonPhrase ?? response.StatusCode.ToString();
+            throw new HttpRequestException($"HTTP {statusCode}: {reason}");
+        }
 
         var content = await response.Content.ReadAsStringAsync(cancellationToken);
         return content;
