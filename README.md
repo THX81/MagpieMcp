@@ -38,7 +38,7 @@ MagpieMcp is a Model Context Protocol (MCP) server that provides web search and 
 
 ## Prerequisites
 
-- Docker\Podman (for containerized deployment)
+- Docker (for containerized deployment)
 - .NET 10 SDK (for local development)
 
 ## Installation
@@ -58,16 +58,18 @@ cd MagpieMcp
 
 2. Start the services:
 ```bash
-docker-compose -f docker-compose.yml up -d --build
-```
-or
-```bash
-podman-compose -f podman-compose.yml up -d --build
+docker compose up -d --build
 ```
 
 This will start:
 - **mcp-api**: The MCP server on port 5066
 - **searxng**: The search backend (internal only)
+
+> **`docker-compose.override.yml` is for local development only.** Docker Compose loads it
+> automatically alongside `docker-compose.yml`, and it publishes SearXNG on `127.0.0.1:8080`
+> (loopback only, not every interface) so you can hit it from a browser while debugging.
+> Production/topology checks use the base file alone (`docker compose -f docker-compose.yml up`),
+> where SearXNG stays reachable only from `mcp-api` on the internal network.
 
 ### Local Development
 
@@ -122,8 +124,18 @@ The server provides two main tools configured in `appsettings.json` with the fol
 - **InjectionSanitizationService**: Sanitizes against prompt injection attacks
 
 **HttpService Configuration Parameters:**
-- **UrlTemplate**: Template for constructing HTTP requests (supports {0} placeholder for input)
+- **UrlTemplate**: Template for constructing HTTP requests. Placeholders:
+  - `{0}` / `{url}` - the input inserted verbatim (required for `web_fetch`, which passes a URL through untouched)
+  - `{query}` - the input percent-encoded, for use as a query-string value (`q={query}`)
+  - `{page}` - the caller's `page` argument, clamped to 1-10 (`pageno={page}`)
 - **Headers**: Dictionary of HTTP headers to include in requests
+
+**Tool parameters:** a tool with `"SupportsPaging": true` additionally exposes two optional arguments to the MCP client - `page` (1-based) and `results` (how many to return). `results` is clamped by the step's `MaxResultsCount`.
+
+**SearXngJsonToMarkdownService Configuration Parameters:**
+- **ResultsCount**: Results returned when the caller does not ask (default 10)
+- **MaxResultsCount**: Ceiling on a caller-requested count (default 25; SearXNG has no count parameter, so this can only reduce what page N yields)
+- **IncludePublishedDate** / **IncludeEngines**: add the date and contributing engines to each result line (both default true)
 
 Note: Other services in the pipeline do not require configuration parameters - they operate with default behavior based on their function.
 
@@ -132,15 +144,18 @@ Note: Other services in the pipeline do not require configuration parameters - t
 ```json
 {
   "Name": "web_search",
+  "SupportsPaging": true,
   "PreProcessSteps": [
     {
       "ServiceType": "HttpService",
-      "UrlTemplate": "http://localhost:8080/search?q={0}&format=json"
+      "UrlTemplate": "http://localhost:8080/search?q={query}&format=json&pageno={page}"
     }
   ],
   "PostProcessSteps": [
     {
-      "ServiceType": "SearXngJsonToMarkdownService"
+      "ServiceType": "SearXngJsonToMarkdownService",
+      "ResultsCount": 10,
+      "MaxResultsCount": 25
     },
     {
       "ServiceType": "InjectionSanitizationService"

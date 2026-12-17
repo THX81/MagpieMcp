@@ -7,7 +7,7 @@ services:
       - "5066:5066"
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
-      - McpTools__Tools__0__UrlTemplate=http://searxng:8080/search?q={0}&format=json
+      - McpTools__Tools__0__UrlTemplate=http://searxng:8080/search?q={query}&format=json&pageno={page}
     depends_on:
       searxng:
         condition: service_healthy

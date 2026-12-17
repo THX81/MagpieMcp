@@ -1,4 +1,5 @@
 services:
   searxng:
     ports:
-      - "8080:8080"
+      # loopback only: debug SearXNG from the host without exposing it on all interfaces
+      - "127.0.0.1:8080:8080"

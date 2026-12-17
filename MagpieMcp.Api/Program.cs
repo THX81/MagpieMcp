@@ -9,7 +9,9 @@ var app = builder.Build();
 // IMPORTANT: This must be placed BEFORE MapMcp() and any other endpoints
 app.UseCors();
 
-app.MapMcp(); // Maps the SSE endpoint
+// Stateless Streamable HTTP at "/": POST only (no standalone SSE GET/DELETE stream).
+// GET "/" is the plain-text health response mapped below.
+app.MapMcp();
 
 app.MapGet("/", () => "Dynamic MCP Server Running");
 

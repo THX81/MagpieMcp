@@ -4,5 +4,6 @@ namespace MagpieMcp.Api.Services.Abstract;
 
 public interface IMcpToolsService
 {
-    Task<string> ExecuteToolAsync(string input, McpToolModel toolConfig, CancellationToken cancellationToken);
+    Task<string> ExecuteToolAsync(string input, McpToolModel toolConfig, CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? toolArgs = null);
 }

@@ -7,7 +7,8 @@ public class McpToolsService(IEnumerable<IToolService> toolServices, ILogger<Mcp
 {
     private readonly IEnumerable<IToolService> _toolServices = toolServices;
 
-    public async Task<string> ExecuteToolAsync(string input, McpToolModel toolConfig, CancellationToken cancellationToken)
+    public async Task<string> ExecuteToolAsync(string input, McpToolModel toolConfig, CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? toolArgs = null)
     {
         string currentResult = input;
 
@@ -17,7 +18,7 @@ public class McpToolsService(IEnumerable<IToolService> toolServices, ILogger<Mcp
             var service = _toolServices.First(s => s.ServiceType == step.ServiceType);
             try
             {
-                currentResult = await service.ProcessAsync(currentResult, input, step, cancellationToken);
+                currentResult = await service.ProcessAsync(currentResult, input, step, cancellationToken, toolArgs);
             }
             catch (Exception e)
             {
@@ -32,7 +33,7 @@ public class McpToolsService(IEnumerable<IToolService> toolServices, ILogger<Mcp
             var service = _toolServices.First(s => s.ServiceType == step.ServiceType);
             try
             {
-                currentResult = await service.ProcessAsync(currentResult, input, step, cancellationToken);
+                currentResult = await service.ProcessAsync(currentResult, input, step, cancellationToken, toolArgs);
             }
             catch (Exception e)
             {

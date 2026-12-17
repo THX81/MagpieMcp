@@ -15,7 +15,8 @@ public class InjectionSanitizationService(McpToolsModel model, ILogger<Injection
 
     public ToolServiceType ServiceType => ToolServiceType.InjectionSanitizationService;
 
-    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken)
+    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? toolArgs = null)
     {
         if (string.IsNullOrWhiteSpace(input))
         {

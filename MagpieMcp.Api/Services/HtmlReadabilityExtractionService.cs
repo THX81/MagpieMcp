@@ -1,4 +1,5 @@
 using System.Text;
+using AngleSharp.Html.Parser;
 using MagpieMcp.Api.Models.Configuration;
 using MagpieMcp.Api.Services.Abstract;
 using SmartReader;
@@ -16,7 +17,8 @@ public class HtmlReadabilityExtractionService : IToolService
 
     public ToolServiceType ServiceType => ToolServiceType.HtmlReadabilityExtractionService;
 
-    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken)
+    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? toolArgs = null)
     {
         if (string.IsNullOrWhiteSpace(input))
         {
@@ -52,7 +54,7 @@ public class HtmlReadabilityExtractionService : IToolService
             sb.AppendLine($"  <p><strong>site</strong>: {Escape(article.SiteName)}</p>");
         if (!string.IsNullOrWhiteSpace(article.Language))
             sb.AppendLine($"  <p><strong>language</strong>: {article.Language}</p>");
-        if (article.PublicationDate != DateTime.MinValue)
+        if (article.PublicationDate.HasValue)
             sb.AppendLine($"  <p><strong>published</strong>: {article.PublicationDate:O}</p>");
         if (!string.IsNullOrWhiteSpace(article.Excerpt))
             sb.AppendLine($"  <p><strong>description</strong>: {Escape(article.Excerpt)}</p>");
@@ -63,51 +65,38 @@ public class HtmlReadabilityExtractionService : IToolService
         sb.AppendLine("</section>");
         sb.AppendLine("<hr>");
 
-        var doc = new HtmlAgilityPack.HtmlDocument();
-        doc.LoadHtml(article.Content);
+        var doc = new HtmlParser().ParseDocument(article.Content);
 
         // Set dir attribute context if available (useful for RTL languages)
         if (!string.IsNullOrWhiteSpace(article.Dir))
-            doc.DocumentNode.SetAttributeValue("dir", article.Dir);
+            doc.DocumentElement.SetAttribute("dir", article.Dir);
 
         // Remove noise
-        foreach (var tag in new[] { "script", "style", "noscript", "iframe", "svg", "nav", "header", "footer" })
-        {
-            foreach (var node in doc.DocumentNode.SelectNodes($"//{tag}")?.ToList() ?? [])
-                node.Remove();
-        }
+        foreach (var node in doc.QuerySelectorAll("script, style, noscript, iframe, svg, nav, header, footer"))
+            node.Remove();
 
         // Remove whitespace-only text nodes
-        foreach (var node in doc.DocumentNode
-            .DescendantsAndSelf()
-            .Where(n => n.NodeType == HtmlAgilityPack.HtmlNodeType.Text 
-                    && string.IsNullOrWhiteSpace(n.InnerText))
-            .ToList())
+        foreach (var node in (doc.Body is null
+                    ? []
+                    : CollectNodes(doc.Body).Where(n => n.NodeType == AngleSharp.Dom.NodeType.Text
+                        && string.IsNullOrWhiteSpace(n.TextContent)).ToList()))
         {
-            node.Remove();
+            node.Parent?.RemoveChild(node);
         }
 
-        // Promote <meta itemprop> and <time itemprop> into visible text nodes
+        // Promote <meta itemprop> into visible text nodes
         // so the MD converter downstream receives them as readable content
-        foreach (var node in doc.DocumentNode.SelectNodes("//meta[@itemprop and @content]")?.ToList() ?? [])
+        foreach (var node in doc.QuerySelectorAll("meta[itemprop][content], time[itemprop][datetime]").ToList())
         {
-            var itemprop = node.GetAttributeValue("itemprop", "");
-            var content  = node.GetAttributeValue("content", "");
-            var datetime  = node.GetAttributeValue("datetime", "");
-            if (!string.IsNullOrWhiteSpace(itemprop))
+            var itemprop = node.GetAttribute("itemprop") ?? "";
+            var content  = node.GetAttribute("content") ?? "";
+            var datetime = node.GetAttribute("datetime") ?? "";
+            var value = !string.IsNullOrWhiteSpace(content) ? content
+                      : !string.IsNullOrWhiteSpace(datetime) ? datetime
+                      : null;
+            if (!string.IsNullOrWhiteSpace(itemprop) && value is not null)
             {
-                if (!string.IsNullOrWhiteSpace(content))
-                {
-                    node.ParentNode.ReplaceChild(
-                        HtmlAgilityPack.HtmlNode.CreateNode($"<span><strong>{itemprop}</strong>: {HtmlAgilityPack.HtmlEntity.Entitize(content)}</span>"),
-                        node);
-                }
-                else if (!string.IsNullOrWhiteSpace(datetime))
-                {
-                    node.ParentNode.ReplaceChild(
-                        HtmlAgilityPack.HtmlNode.CreateNode($"<span><strong>{itemprop}</strong>: {HtmlAgilityPack.HtmlEntity.Entitize(datetime)}</span>"),
-                        node);
-                }
+                node.Parent?.ReplaceChild(CreateLabelledSpan(doc, itemprop, value), node);
             }
             else
             {
@@ -116,17 +105,39 @@ public class HtmlReadabilityExtractionService : IToolService
         }
 
         // Extract article elements; fall back through semantic hierarchy
-        var articles = doc.DocumentNode.SelectNodes("//article")
-                    ?? doc.DocumentNode.SelectNodes("//main")
-                    ?? doc.DocumentNode.SelectNodes("//*[@id='readability-page-1']");
+        var articles = doc.QuerySelectorAll("article");
+        if (articles.Length == 0)
+            articles = doc.QuerySelectorAll("main");
+        if (articles.Length == 0)
+            articles = doc.QuerySelectorAll("[id='readability-page-1']");
 
-        var htmlContent = articles is not null
+        var htmlContent = articles.Length > 0
         ? string.Join("\n\n", articles.Select(a => a.OuterHtml))
-        : doc.DocumentNode.OuterHtml;
+        : doc.DocumentElement.OuterHtml;
 
         sb.Append(htmlContent);
         var result = sb.ToString();
         return result;
+    }
+
+    private static AngleSharp.Dom.IElement CreateLabelledSpan(AngleSharp.Dom.IDocument doc, string label, string value)
+    {
+        var span = doc.CreateElement("span");
+        var strong = doc.CreateElement("strong");
+        strong.TextContent = label;
+        span.AppendChild(strong);
+        span.AppendChild(doc.CreateTextNode($": {value}"));
+        return span;
+    }
+
+    private static IEnumerable<AngleSharp.Dom.INode> CollectNodes(AngleSharp.Dom.INode root)
+    {
+        foreach (var child in root.ChildNodes)
+        {
+            yield return child;
+            foreach (var descendant in CollectNodes(child))
+                yield return descendant;
+        }
     }
 
     private static string Escape(string value) => value.Replace("\\", "\\\\").Replace("\"", "\\\"");

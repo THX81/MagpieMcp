@@ -99,6 +99,62 @@ public class IntegrationTest
         Console.WriteLine($"Search result1: {result1}");
         _testOutputHelper.WriteLine($"Search result1: {result1}");
         Assert.NotEmpty(result1);
+        Assert.StartsWith("web_search: \"latest news from echo24.cz\" - page 1, showing", result1);
+
+        // Page 2 must be requested from SearXNG as pageno=2 and reported back as such.
+        var result2 = await _mcpToolsService.ExecuteToolAsync(search1, toolConfig, CancellationToken.None,
+            new Dictionary<string, string> { ["page"] = "2" });
+        _testOutputHelper.WriteLine($"Search result2: {result2}");
+        Assert.Contains("page 2, showing", result2);
+    }
+
+    private static string SearchResultFixture => """
+        {"results":[
+          {"title":"First","url":"https://a.example/1","content":"snippet one","engines":["bing","google"],"publishedDate":"2026-12-10T08:00:00"},
+          {"title":"First dupe","url":"https://a.example/1","content":"duplicate from another engine","engines":["duckduckgo"]},
+          {"title":"Second","url":"https://b.example/2","content":"snippet two","engines":["bing"],"score":3.5},
+          {"title":"Third","url":"https://c.example/3","content":"snippet three","engines":["google"],"publishedDate":1733011200},
+          {"title":"Fourth","url":"https://d.example/4","content":"snippet four"}
+        ]}
+        """;
+
+    [Theory]
+    [InlineData(0, 3, 3)]
+    [InlineData(2, 25, 2)]
+    [InlineData(99, 4, 4)]
+    public async Task TestSearchResultCountingAndDedupe(int requested, int maxResults, int shown)
+    {
+        var service = new SearXngJsonToMarkdownService(
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<SearXngJsonToMarkdownService>.Instance);
+
+        var config = new ToolStepConfig
+        {
+            ServiceType = ToolServiceType.SearXngJsonToMarkdownService,
+            ResultsCount = 3,
+            MaxResultsCount = maxResults,
+        };
+
+        var toolArgs = requested > 0
+            ? new Dictionary<string, string> { ["results"] = requested.ToString() }
+            : null;
+
+        var output = await service.ProcessAsync(SearchResultFixture, "query", config, CancellationToken.None, toolArgs);
+
+        _testOutputHelper.WriteLine(output);
+
+        // 5 entries, one duplicate URL removed -> 4 unique candidates.
+        Assert.Contains($"showing {shown} of 4 on this page (1 duplicate removed)", output);
+
+        var numbered = output.Split('\n').Count(l => l.StartsWith($"{shown}. "));
+        Assert.Equal(1, numbered);
+
+        Assert.Contains("a.example - bing, google - 2026-12-10", output);
+        Assert.DoesNotContain("First dupe", output);
+        Assert.DoesNotContain("3.5", output);
+
+        // The unix-epoch publishedDate sits on the third entry, so it only renders when it is shown.
+        if (shown >= 3)
+            Assert.Contains("c.example - google - 2024-12-01", output);
     }
 
     [Fact]

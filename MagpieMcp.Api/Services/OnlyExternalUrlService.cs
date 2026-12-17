@@ -18,7 +18,8 @@ public class OnlyExternalUrlService : IToolService
     /// </summary>
     /// <param name="input">The URL string to validate.</param>
     /// <returns>Original input if the URL is valid and external; otherwise, empty string.</returns>
-    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken)
+    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? toolArgs = null)
     {
         if (Uri.TryCreate(input, UriKind.Relative, out var relativeUri))
         {

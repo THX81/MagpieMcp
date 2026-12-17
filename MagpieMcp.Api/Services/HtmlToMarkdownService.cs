@@ -8,10 +8,10 @@ public class HtmlToMarkdownService : IToolService
 {
     private static readonly Converter _mdConverter = new(new Config
     {
-        UnknownTags = Config.UnknownTagsOption.PassThrough,
         GithubFlavored = true,
-        RemoveComments = true,
-        SmartHrefHandling = true,
+        Tags = { Unknown = Config.UnknownTagsOption.PassThrough },
+        Formatting = { RemoveComments = true },
+        Links = { SmartHref = true },
     });
 
     private readonly ILogger<HtmlToMarkdownService> _logger;
@@ -23,7 +23,8 @@ public class HtmlToMarkdownService : IToolService
 
     public ToolServiceType ServiceType => ToolServiceType.HtmlToMarkdownService;
 
-    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken)
+    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? toolArgs = null)
     {
         if (string.IsNullOrWhiteSpace(input))
         {

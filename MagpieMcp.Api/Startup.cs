@@ -95,18 +95,33 @@ public static class Startup
                 [Description("The search query or URL")] string input,
                 CancellationToken cancellationToken)
             {
-                try
-                {
-                    return toolsService.ExecuteToolAsync(input, toolConfig, cancellationToken);
-                }
-                catch (Exception e)
-                {
-                    return Task.FromResult(e.Message);
-                }
+                return RunAsync(toolsService, input, toolConfig, cancellationToken, null);
             }
 
+            // Only paging-capable tools expose page/results, so web_fetch keeps its current schema.
+            Task<string> PagedToolDelegate(
+                IMcpToolsService toolsService,
+                [Description("The search query or URL")] string input,
+                CancellationToken cancellationToken,
+                [Description("1-based page of results (1-10)")] int? page = null,
+                [Description("Maximum number of results to return (1-25)")] int? results = null)
+            {
+                Dictionary<string, string>? toolArgs = page is null && results is null
+                    ? null
+                    : [];
+
+                if (page is not null)
+                    toolArgs?["page"] = page.Value.ToString();
+                if (results is not null)
+                    toolArgs?["results"] = results.Value.ToString();
+
+                return RunAsync(toolsService, input, toolConfig, cancellationToken, toolArgs);
+            }
+
+            Delegate delegate_ = toolConfig.SupportsPaging ? (Delegate)PagedToolDelegate : (Delegate)ToolDelegate;
+
             return McpServerTool.Create(
-                (Delegate)ToolDelegate,
+                delegate_,
                 new McpServerToolCreateOptions
                 {
                     Name = toolConfig.Name,
@@ -118,6 +133,23 @@ public static class Startup
         if (dynamicTools.Count > 0)
         {
             mcpBuilder.WithTools(dynamicTools);
+        }
+    }
+
+    private static Task<string> RunAsync(
+        IMcpToolsService toolsService,
+        string input,
+        McpToolModel toolConfig,
+        CancellationToken cancellationToken,
+        IReadOnlyDictionary<string, string>? toolArgs)
+    {
+        try
+        {
+            return toolsService.ExecuteToolAsync(input, toolConfig, cancellationToken, toolArgs);
+        }
+        catch (Exception e)
+        {
+            return Task.FromResult(e.Message);
         }
     }
 }
