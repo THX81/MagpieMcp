@@ -87,9 +87,15 @@ public sealed class ToolParameter
         return schema;
     }
 
-    /// <summary>Converts one incoming JSON value; a value that does not fit the type fails.</summary>
+    /// <summary>
+    /// Converts one incoming JSON value, or returns null when the client sent an explicit null,
+    /// which counts as "not sent". A value that does not fit the type fails.
+    /// </summary>
     public object? Convert(JsonElement value)
     {
+        if (value.ValueKind == JsonValueKind.Null)
+            return null;
+
         object? converted;
         try
         {

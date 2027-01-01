@@ -207,10 +207,11 @@ public class IntegrationTest
         Assert.Null(args.GetOrDefault<int?>("results", null));
         Assert.Throws<KeyNotFoundException>(() => args.Get<int>("results"));
 
-        // An explicit null is not a value.
-        var nullValue = Assert.Throws<ArgumentException>(
-            () => ToolArguments.Parse(new Dictionary<string, JsonElement> { ["page"] = JsonDocument.Parse("null").RootElement }, parameters));
-        Assert.Contains("'page'", nullValue.Message);
+        // An explicit null counts as not sent.
+        var withNull = ToolArguments.Parse(new Dictionary<string, JsonElement> { ["page"] = JsonDocument.Parse("null").RootElement }, parameters);
+        Assert.Throws<KeyNotFoundException>(() => withNull.Get<int>("page"));
+        Assert.Null(withNull.Text("page"));
+        Assert.Equal("http://h/s", HttpService.BuildUrl("http://h/s{&pageno=page}", "x", withNull));
         Assert.Equal("2", args.Text("page"));
 
         var undeclared = Assert.Throws<ArgumentException>(
