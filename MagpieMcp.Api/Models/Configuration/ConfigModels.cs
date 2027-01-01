@@ -1,5 +1,16 @@
 namespace MagpieMcp.Api.Models.Configuration;
 
+/// <summary>
+/// Values accepted for the search time_range argument; the member names are the wire values.
+/// </summary>
+public enum TimeRange
+{
+    day,
+    week,
+    month,
+    year,
+}
+
 public class CorsSettingsModel
 {
     public bool Enabled { get; set; }
@@ -13,6 +24,22 @@ public class McpToolsModel
     public IReadOnlyCollection<McpToolModel> Tools { get; set; } = [];
     public Dictionary<string, string> DefaultHeaders { get; set; } = [];
     public Dictionary<string, string> PromptInjectionPatterns { get; set; } = [];
+
+}
+
+/// <summary>
+/// An optional argument a tool accepts next to its mandatory input. The type name is resolved
+/// when configuration loads, and decides both the schema shown to the client and how an
+/// incoming value is converted. Supported: integers, string, bool and enums.
+/// </summary>
+public class ToolParameterModel
+{
+    public string Name { get; set; } = string.Empty;
+
+    /// Full type name, e.g. "System.Int32" or "MagpieMcp.Api.Models.Configuration.TimeRange".
+    public string Type { get; set; } = string.Empty;
+
+    public string Description { get; set; } = string.Empty;
 }
 
 public class McpToolModel
@@ -23,8 +50,8 @@ public class McpToolModel
     public List<ToolStepConfig> PreProcessSteps { get; set; } = [];
     public List<ToolStepConfig> PostProcessSteps { get; set; } = [];
 
-    /// Exposes the optional page/results arguments on the tool schema.
-    public bool SupportsPaging { get; set; }
+    /// Optional arguments this tool exposes on its schema; empty means only the mandatory input.
+    public List<ToolParameterModel> Parameters { get; set; } = [];
 }
 
 public class ToolStepConfig

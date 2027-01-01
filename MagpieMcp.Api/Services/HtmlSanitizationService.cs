@@ -18,8 +18,7 @@ public partial class HtmlSanitizationService : IToolService
 
     public ToolServiceType ServiceType => ToolServiceType.HtmlSanitizationService;
 
-    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, string>? toolArgs = null)
+    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, ToolArguments? args, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(input))
         {

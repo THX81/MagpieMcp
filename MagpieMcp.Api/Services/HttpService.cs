@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using MagpieMcp.Api.Models.Configuration;
 using MagpieMcp.Api.Services.Abstract;
 
@@ -9,8 +10,7 @@ public class HttpService(
 {
     public ToolServiceType ServiceType => ToolServiceType.HttpService;
 
-    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, string>? toolArgs = null)
+    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, ToolArguments? args, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(config.UrlTemplate))
         {
@@ -22,16 +22,7 @@ public class HttpService(
             throw new ArgumentException("URL cannot be null or empty", nameof(input));
         }
 
-        //var encodedQuery = HttpUtility.UrlEncode(query);
-        //var encodedQuery = Uri.EscapeDataString(query);
-
-        // {0} and {url} insert the validated input verbatim (web_fetch depends on this being
-        // an unmodified URL); {query} percent-encodes it for use as a query-string value.
-        var url = config.UrlTemplate
-            .Replace("{query}", Uri.EscapeDataString(input))
-            .Replace("{url}", input)
-            .Replace("{0}", input)
-            .Replace("{page}", ToolArguments.Page(toolArgs).ToString());
+        var url = BuildUrl(config.UrlTemplate, input, args);
 
         using var client = httpClientFactory.CreateClient("default");
 
@@ -57,4 +48,45 @@ public class HttpService(
         var content = await response.Content.ReadAsStringAsync(cancellationToken);
         return content;
     }
+
+    // "&" marks an optional query segment. A segment may name its argument separately from what
+    // is sent: "{&pageno=page}" sends the "page" argument as "pageno=2".
+    private static readonly Regex Placeholder = new(@"\{(&?)(\w+)(?:=(\w+))?\}", RegexOptions.Compiled, TimeSpan.FromSeconds(1));
+
+    /// <summary>
+    /// Substitutes every placeholder in the template in one pass, so a value inserted for one
+    /// placeholder is never scanned again.
+    /// <list type="bullet">
+    /// <item>{0} and {url}: the input, verbatim (web_fetch passes a URL through untouched).</item>
+    /// <item>{query}: the input, percent-encoded for use as a query-string value.</item>
+    /// <item>{name}: a declared argument by name; an error when it was not sent.</item>
+    /// <item>{&amp;name}: a declared argument as a whole query segment, "&amp;name=value"; nothing when it was not sent.</item>
+    /// <item>{&amp;sent=as}: the segment is named "sent" but carries the argument "as".</item>
+    /// </list>
+    /// </summary>
+    public static string BuildUrl(string template, string input, ToolArguments? args)
+        => Placeholder.Replace(template, match =>
+        {
+            var segment = match.Groups[1].Value == "&";
+            var name = match.Groups[2].Value;
+            var argument = match.Groups[3].Success ? match.Groups[3].Value : name;
+
+            var text = name switch
+            {
+                "0" or "url" => input,
+                "query" => Uri.EscapeDataString(input),
+                _ => args?.Text(argument),
+            };
+
+            if (text is null)
+            {
+                if (!segment)
+                    throw new KeyNotFoundException($"Argument '{argument}' is required by the URL template but was not provided.");
+                return string.Empty;
+            }
+
+            // The input is either taken verbatim on purpose or already encoded above.
+            var value = name is "0" or "url" or "query" ? text : Uri.EscapeDataString(text);
+            return segment ? $"&{name}={value}" : value;
+        });
 }

@@ -1,4 +1,5 @@
-﻿using MagpieMcp.Api.Constants;
+﻿using System.Text.Json;
+using MagpieMcp.Api.Constants;
 using MagpieMcp.Api.Models.Configuration;
 using MagpieMcp.Api.Services;
 using MagpieMcp.Api.Services.Abstract;
@@ -56,36 +57,36 @@ public class IntegrationTest
 
         // Test valid external URL
         var validUrl = "https://www.example.com";
-        var result = await _mcpToolsService.ExecuteToolAsync(validUrl, toolConfig, CancellationToken.None);
+        var result = await _mcpToolsService.ExecuteToolAsync(validUrl, toolConfig, null, CancellationToken.None);
 
         _testOutputHelper.WriteLine($"Valid URL result: {result}");
         Assert.Equal(validUrl, result);
 
         // Test invalid URL
         var partialUrl = "partial-url";
-        var result2 = await _mcpToolsService.ExecuteToolAsync(partialUrl, toolConfig, CancellationToken.None);
+        var result2 = await _mcpToolsService.ExecuteToolAsync(partialUrl, toolConfig, null, CancellationToken.None);
 
         _testOutputHelper.WriteLine($"Partial URL result: {result2}");
         Assert.Equal($"https://{partialUrl}", result2);
 
         // Test blocked scheme - this should throw an exception
         var blockedUrl = "file:///etc/passwd";
-        var exception1 = await Assert.ThrowsAsync<ArgumentException>(() => _mcpToolsService.ExecuteToolAsync(blockedUrl, toolConfig, CancellationToken.None));
+        var exception1 = await Assert.ThrowsAsync<ArgumentException>(() => _mcpToolsService.ExecuteToolAsync(blockedUrl, toolConfig, null, CancellationToken.None));
         Assert.Contains("Blocked request scheme", exception1.Message);
 
         // Test blocked scheme - this should throw an exception
         var localUrl = "https://localhost/";
-        var exception2 = await Assert.ThrowsAsync<ArgumentException>(() => _mcpToolsService.ExecuteToolAsync(localUrl, toolConfig, CancellationToken.None));
+        var exception2 = await Assert.ThrowsAsync<ArgumentException>(() => _mcpToolsService.ExecuteToolAsync(localUrl, toolConfig, null, CancellationToken.None));
         Assert.Contains("Blocked request host", exception2.Message);
 
         // Test blocked scheme - these should throw exceptions
         var localUrl1 = "https://0.0.0.0/";
-        var exception3 = await Assert.ThrowsAsync<ArgumentException>(() => _mcpToolsService.ExecuteToolAsync(localUrl1, toolConfig, CancellationToken.None));
+        var exception3 = await Assert.ThrowsAsync<ArgumentException>(() => _mcpToolsService.ExecuteToolAsync(localUrl1, toolConfig, null, CancellationToken.None));
         Assert.Contains("Blocked request host", exception3.Message);
 
         // Test blocked scheme - these should throw exceptions
         var localUrl2 = "https://192.168.0.222/";
-        var exception4 = await Assert.ThrowsAsync<ArgumentException>(() => _mcpToolsService.ExecuteToolAsync(localUrl2, toolConfig, CancellationToken.None));
+        var exception4 = await Assert.ThrowsAsync<ArgumentException>(() => _mcpToolsService.ExecuteToolAsync(localUrl2, toolConfig, null, CancellationToken.None));
         Assert.Contains("Blocked request host", exception4.Message);
     }
 
@@ -95,18 +96,128 @@ public class IntegrationTest
         var toolConfig = _mcpTools.Tools.FirstOrDefault(t => t.Name == "web_search");
 
         var search1 = "latest news from echo24.cz";
-        var result1 = await _mcpToolsService.ExecuteToolAsync(search1, toolConfig, CancellationToken.None);
+        var result1 = await _mcpToolsService.ExecuteToolAsync(search1, toolConfig, null, CancellationToken.None);
         Console.WriteLine($"Search result1: {result1}");
         _testOutputHelper.WriteLine($"Search result1: {result1}");
         Assert.NotEmpty(result1);
         Assert.StartsWith("web_search: \"latest news from echo24.cz\" - page 1, showing", result1);
 
         // Page 2 must be requested from SearXNG as pageno=2 and reported back as such.
-        var result2 = await _mcpToolsService.ExecuteToolAsync(search1, toolConfig, CancellationToken.None,
-            new Dictionary<string, string> { ["page"] = "2" });
+        var result2 = await _mcpToolsService.ExecuteToolAsync(search1, toolConfig, ToolArguments.FromValues(new Dictionary<string, object> { ["page"] = 2 }), CancellationToken.None);
         _testOutputHelper.WriteLine($"Search result2: {result2}");
         Assert.Contains("page 2, showing", result2);
     }
+
+    private const string TimeRangeType = "MagpieMcp.Api.Models.Configuration.TimeRange";
+
+    private static ToolParameter PageParameter()
+        => ToolParameter.FromModel(new ToolParameterModel { Name = "page", Type = "System.Int32" });
+
+    private static ToolParameter TimeRangeParameter()
+        => ToolParameter.FromModel(new ToolParameterModel { Name = "time_range", Type = TimeRangeType });
+
+    [Theory]
+    // A target URL that itself contains a placeholder must survive verbatim: chained Replace
+    // calls used to rewrite web_fetch's "{0}" value afterwards.
+    [InlineData("{0}", "https://example.com/api/{page}", null, "https://example.com/api/{page}")]
+    [InlineData("{0}", "https://example.com/{query}?x=1", null, "https://example.com/{query}?x=1")]
+    [InlineData("http://h:8080/search?q={query}&pageno={page}", "weather {page}", 3, "http://h:8080/search?q=weather%20%7Bpage%7D&pageno=3")]
+    [InlineData("http://h:8080/proxy?url={query}", "https://a.example/b?c=1", null, "http://h:8080/proxy?url=https%3A%2F%2Fa.example%2Fb%3Fc%3D1")]
+    [InlineData("http://h/s?q={0}", "a b", null, "http://h/s?q=a b")]
+    // "{&name}" is the whole query parameter, or nothing when the argument was not sent;
+    // "{&sent=as}" names the argument separately from what is sent.
+    [InlineData("http://h/search?q={query}{&pageno=page}{&time_range}", "news", null, "http://h/search?q=news")]
+    [InlineData("http://h/search?q={query}{&pageno=page}{&time_range}", "news", 2, "http://h/search?q=news&pageno=2")]
+    public void TestHttpUrlPlaceholderSubstitution(string template, string input, int? page, string expected)
+    {
+        ToolArguments args = page is null ? ToolArguments.Empty : ToolArguments.FromValues(new Dictionary<string, object> { ["page"] = page });
+        _testOutputHelper.WriteLine($"{template} + {input} -> {HttpService.BuildUrl(template, input, args)}");
+        Assert.Equal(expected, HttpService.BuildUrl(template, input, args));
+    }
+
+    [Fact]
+    public void TestUrlPlaceholderForUnsentArgument()
+    {
+        var exception = Assert.Throws<KeyNotFoundException>(() => HttpService.BuildUrl("http://h/a?n={page}", "x", null));
+        Assert.Contains("'page'", exception.Message);
+    }
+
+    [Theory]
+    [InlineData("System.Int32")]
+    [InlineData("System.String")]
+    [InlineData("System.Boolean")]
+    [InlineData(TimeRangeType)]
+    public void TestParameterResolvesTypeByName(string typeName)
+    {
+        var parameter = ToolParameter.FromModel(new ToolParameterModel { Name = "p", Type = typeName });
+        Assert.Equal(typeName.Split('.')[^1], parameter.Type.Name);
+    }
+
+    [Theory]
+    [InlineData("System.Integer", "was not found")]
+    [InlineData("MagpieMcp.Api.Models.Configuration.DoesNotExist", "was not found")]
+    [InlineData("System.Object", "is not supported")]
+    public void TestParameterRejectsUnusableType(string typeName, string expected)
+    {
+        var exception = Assert.Throws<InvalidOperationException>(
+            () => ToolParameter.FromModel(new ToolParameterModel { Name = "p", Type = typeName }));
+        Assert.Contains(expected, exception.Message);
+    }
+
+    [Theory]
+    [InlineData("\"week\"", "week")]
+    [InlineData("\"Week\"", "week")]
+    public void TestParameterConvertsEnumName(string json, string expected)
+    {
+        var value = TimeRangeParameter().Convert(JsonDocument.Parse(json).RootElement);
+        Assert.Equal(expected, value!.ToString());
+    }
+
+    [Theory]
+    [InlineData("\"hour\"", "is not a valid TimeRange")]
+    [InlineData("5", "is not one of: day, week, month, year")]
+    public void TestParameterRejectsUnknownEnumName(string json, string expected)
+    {
+        var exception = Assert.Throws<ArgumentException>(
+            () => TimeRangeParameter().Convert(JsonDocument.Parse(json).RootElement));
+        Assert.Contains(expected, exception.Message);
+    }
+
+    [Fact]
+    public void TestParameterRejectsTextForNumber()
+    {
+        var exception = Assert.Throws<ArgumentException>(
+            () => PageParameter().Convert(JsonDocument.Parse("\"2\"").RootElement));
+        Assert.Contains("is not a valid Int32", exception.Message);
+    }
+
+    [Fact]
+    public void TestArgumentsAreParsedOnceAndReadTyped()
+    {
+        var parameters = new[] { PageParameter(), TimeRangeParameter() };
+
+        var args = ToolArguments.Parse(new Dictionary<string, JsonElement>
+        {
+            ["page"] = JsonDocument.Parse("2").RootElement,
+            ["time_range"] = JsonDocument.Parse("\"week\"").RootElement,
+        }, parameters);
+
+        Assert.Equal(2, args.Get<int>("page"));
+        Assert.Equal(TimeRange.week, args.Get<TimeRange>("time_range"));
+        Assert.Null(args.GetOrDefault<int?>("results", null));
+        Assert.Throws<KeyNotFoundException>(() => args.Get<int>("results"));
+
+        // An explicit null is not a value.
+        var nullValue = Assert.Throws<ArgumentException>(
+            () => ToolArguments.Parse(new Dictionary<string, JsonElement> { ["page"] = JsonDocument.Parse("null").RootElement }, parameters));
+        Assert.Contains("'page'", nullValue.Message);
+        Assert.Equal("2", args.Text("page"));
+
+        var undeclared = Assert.Throws<ArgumentException>(
+            () => ToolArguments.Parse(new Dictionary<string, JsonElement> { ["nope"] = JsonDocument.Parse("1").RootElement }, parameters));
+        Assert.Contains("'nope' is not accepted", undeclared.Message);
+    }
+
 
     private static string SearchResultFixture => """
         {"results":[
@@ -135,10 +246,10 @@ public class IntegrationTest
         };
 
         var toolArgs = requested > 0
-            ? new Dictionary<string, string> { ["results"] = requested.ToString() }
+            ? ToolArguments.FromValues(new Dictionary<string, object> { ["results"] = requested })
             : null;
 
-        var output = await service.ProcessAsync(SearchResultFixture, "query", config, CancellationToken.None, toolArgs);
+        var output = await service.ProcessAsync(SearchResultFixture, "query", config, toolArgs, CancellationToken.None);
 
         _testOutputHelper.WriteLine(output);
 
@@ -164,28 +275,28 @@ public class IntegrationTest
 
         // Test valid external URL
         var validUrl1 = "https://www.echo24.cz/";
-        var result1 = await _mcpToolsService.ExecuteToolAsync(validUrl1, toolConfig, CancellationToken.None);
+        var result1 = await _mcpToolsService.ExecuteToolAsync(validUrl1, toolConfig, null, CancellationToken.None);
         Console.WriteLine($"URL result1: {result1}");
         _testOutputHelper.WriteLine($"URL result1: {result1}");
         Assert.NotEmpty(result1);
 
         // Test valid external URL
         var validUrl2 = "https://www.wikipedia.com";
-        var result2 = await _mcpToolsService.ExecuteToolAsync(validUrl2, toolConfig, CancellationToken.None);
+        var result2 = await _mcpToolsService.ExecuteToolAsync(validUrl2, toolConfig, null, CancellationToken.None);
         Console.WriteLine($"URL result2: {result2}");
         _testOutputHelper.WriteLine($"URL result2: {result2}");
         Assert.NotEmpty(result2);
 
         // Test valid external URL
         var validUrl3 = "https://github.com/strumenta/SmartReader";
-        var result3 = await _mcpToolsService.ExecuteToolAsync(validUrl3, toolConfig, CancellationToken.None);
+        var result3 = await _mcpToolsService.ExecuteToolAsync(validUrl3, toolConfig, null, CancellationToken.None);
         Console.WriteLine($"URL result3: {result3}");
         _testOutputHelper.WriteLine($"URL result3: {result3}");
         Assert.NotEmpty(result3);
 
         // Test 404 - this should throw an exception
         var notFoundUrl = "https://raw.githubusercontent.com/crawl4ai/crawl4ai/main/README.md";
-        var exception2 = await Assert.ThrowsAsync<HttpRequestException>(() => _mcpToolsService.ExecuteToolAsync(notFoundUrl, toolConfig, CancellationToken.None));
+        var exception2 = await Assert.ThrowsAsync<HttpRequestException>(() => _mcpToolsService.ExecuteToolAsync(notFoundUrl, toolConfig, null, CancellationToken.None));
         Assert.Contains("404", exception2.Message);
     }
 

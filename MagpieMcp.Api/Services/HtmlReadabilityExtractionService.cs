@@ -17,8 +17,7 @@ public class HtmlReadabilityExtractionService : IToolService
 
     public ToolServiceType ServiceType => ToolServiceType.HtmlReadabilityExtractionService;
 
-    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, string>? toolArgs = null)
+    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, ToolArguments? args, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(input))
         {

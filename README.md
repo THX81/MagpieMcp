@@ -127,10 +127,14 @@ The server provides two main tools configured in `appsettings.json` with the fol
 - **UrlTemplate**: Template for constructing HTTP requests. Placeholders:
   - `{0}` / `{url}` - the input inserted verbatim (required for `web_fetch`, which passes a URL through untouched)
   - `{query}` - the input percent-encoded, for use as a query-string value (`q={query}`)
-  - `{page}` - the caller's `page` argument, clamped to 1-10 (`pageno={page}`)
+  - `{name}` - a declared argument by name; an error when it was not sent (use `{&name}` for optional arguments)
+  - `{&name}` - a declared argument as a whole query segment; nothing when it was not sent
+  - `{&sent=as}` - the same, when the query parameter is named differently from the argument
+
+  Example: `"UrlTemplate": "http://searxng:8080/search?q={query}&format=json{&pageno=page}{&time_range}"` - for the input `lightpanda browser` the request is `http://searxng:8080/search?q=lightpanda%20browser&format=json`, and with `page=2` and `time_range=week` it is `http://searxng:8080/search?q=lightpanda%20browser&format=json&pageno=2&time_range=week`.
 - **Headers**: Dictionary of HTTP headers to include in requests
 
-**Tool parameters:** a tool with `"SupportsPaging": true` additionally exposes two optional arguments to the MCP client - `page` (1-based) and `results` (how many to return). `results` is clamped by the step's `MaxResultsCount`.
+**Tool parameters:** `"Parameters"` lists the optional arguments a tool accepts next to the mandatory `input`. Each entry has a `Name`, a `Description` and a full `Type` name (`System.Int32`, `System.String`, `System.Boolean`, or an enum such as `MagpieMcp.Api.Models.Configuration.TimeRange`). The type decides what the MCP client sees in the schema and how an incoming value is converted. An unknown type name is a startup error; a call with an argument the tool did not declare, or a value that does not convert, is rejected with a reason. An empty list means `input` only.
 
 **SearXngJsonToMarkdownService Configuration Parameters:**
 - **ResultsCount**: Results returned when the caller does not ask (default 10)
@@ -144,11 +148,15 @@ Note: Other services in the pipeline do not require configuration parameters - t
 ```json
 {
   "Name": "web_search",
-  "SupportsPaging": true,
+  "Parameters": [
+    { "Name": "page", "Type": "System.Int32", "Description": "1-based page of results" },
+    { "Name": "results", "Type": "System.Int32", "Description": "Maximum number of results to return (at most 25)" },
+    { "Name": "time_range", "Type": "MagpieMcp.Api.Models.Configuration.TimeRange", "Description": "Only results from this recent period" }
+  ],
   "PreProcessSteps": [
     {
       "ServiceType": "HttpService",
-      "UrlTemplate": "http://localhost:8080/search?q={query}&format=json&pageno={page}"
+      "UrlTemplate": "http://localhost:8080/search?q={query}&format=json{&pageno=page}{&time_range}"
     }
   ],
   "PostProcessSteps": [

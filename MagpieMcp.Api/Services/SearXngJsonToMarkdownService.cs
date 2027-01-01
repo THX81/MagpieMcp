@@ -16,8 +16,7 @@ public class SearXngJsonToMarkdownService : IToolService
 
     public ToolServiceType ServiceType => ToolServiceType.SearXngJsonToMarkdownService;
 
-    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, string>? toolArgs = null)
+    public async Task<string> ProcessAsync(string input, string original, ToolStepConfig config, ToolArguments? args, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(input))
         {
@@ -27,8 +26,8 @@ public class SearXngJsonToMarkdownService : IToolService
         using var doc = JsonDocument.Parse(input);
         var root = doc.RootElement;
 
-        var limit = ToolArguments.Results(toolArgs, config);
-        var page = ToolArguments.Page(toolArgs);
+        var page = args?.GetOrDefault("page", 1) ?? 1;
+        var limit = ResultsLimit(args, config);
 
         if (!root.TryGetProperty("results", out var results) || results.GetArrayLength() == 0)
         {
@@ -72,6 +71,19 @@ public class SearXngJsonToMarkdownService : IToolService
             header += ", truncated";
 
         return string.Join("\n\n", header, string.Join("\n\n", entries.Take(shown)));
+    }
+
+    private static int ResultsLimit(ToolArguments? args, ToolStepConfig config)
+    {
+        var requested = args?.GetOrDefault("results", config.ResultsCount > 0 ? config.ResultsCount : ToolArguments.DefaultResultsCount)
+            ?? ToolArguments.DefaultResultsCount;
+
+        // SearXNG has no count parameter, so this can only narrow what the page already holds.
+        var max = config.MaxResultsCount > 0
+            ? Math.Min(config.MaxResultsCount, ToolArguments.DefaultMaxResultsCount)
+            : ToolArguments.DefaultMaxResultsCount;
+
+        return Math.Clamp(requested, 1, max);
     }
 
     private static string FormatEntry(string title, string url, JsonElement result, ToolStepConfig config, int index)
