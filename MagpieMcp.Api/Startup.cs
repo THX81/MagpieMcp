@@ -43,6 +43,18 @@ public static class Startup
         services.AddSingleton<IToolService, SearXngJsonToMarkdownService>();
         services.AddSingleton<IToolService, InjectionSanitizationService>();
 
+        // The URL check chases redirects itself, so it needs its own client: auto-redirect off,
+        // each hop is validated instead. Owned by OnlyExternalUrlService.
+        services.AddHttpClient("external", httpClient =>
+        {
+            httpClient.Timeout = TimeSpan.FromSeconds(10);
+            foreach (var header in mcpTools.DefaultHeaders)
+            {
+                httpClient.DefaultRequestHeaders.Add(header.Key, header.Value);
+            }
+        })
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+
         // Http Client
         services.AddHttpClient("default", httpClient =>
         {

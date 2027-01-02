@@ -1,4 +1,6 @@
-﻿using System.Text.Json;
+﻿using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
 using MagpieMcp.Api.Constants;
 using MagpieMcp.Api.Models.Configuration;
 using MagpieMcp.Api.Services;
@@ -62,12 +64,10 @@ public class IntegrationTest
         _testOutputHelper.WriteLine($"Valid URL result: {result}");
         Assert.Equal(validUrl, result);
 
-        // Test invalid URL
+        // A host without a dot is a Docker service name, not a public site.
         var partialUrl = "partial-url";
-        var result2 = await _mcpToolsService.ExecuteToolAsync(partialUrl, toolConfig, null, CancellationToken.None);
-
-        _testOutputHelper.WriteLine($"Partial URL result: {result2}");
-        Assert.Equal($"https://{partialUrl}", result2);
+        var exceptionPartial = await Assert.ThrowsAsync<ArgumentException>(() => _mcpToolsService.ExecuteToolAsync(partialUrl, toolConfig, null, CancellationToken.None));
+        Assert.Contains("Blocked request host", exceptionPartial.Message);
 
         // Test blocked scheme - this should throw an exception
         var blockedUrl = "file:///etc/passwd";
@@ -88,6 +88,133 @@ public class IntegrationTest
         var localUrl2 = "https://192.168.0.222/";
         var exception4 = await Assert.ThrowsAsync<ArgumentException>(() => _mcpToolsService.ExecuteToolAsync(localUrl2, toolConfig, null, CancellationToken.None));
         Assert.Contains("Blocked request host", exception4.Message);
+    }
+
+    [Theory]
+    // Service names on the Docker networks, and address forms the host patterns do not cover.
+    [InlineData("http://mcp-api:5066/")]
+    [InlineData("http://127.0.0.1:8080/")]
+    [InlineData("http://[::1]/")]
+    [InlineData("http://[::ffff:127.0.0.1]/")]
+    [InlineData("http://[fe80::1]/")]
+    [InlineData("http://[fd00::12]/")]
+    [InlineData("http://100.64.1.1/")]
+    [InlineData("http://198.18.0.1/")]
+    public async Task TestOnlyExternalUrlServiceBlocksInternalAddresses(string url)
+    {
+        var toolConfig = _mcpTools.Tools.First(t => t.Name == "web_fetch");
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(() => _mcpToolsService.ExecuteToolAsync(url, toolConfig, null, CancellationToken.None));
+
+        Assert.Contains("Blocked request host", exception.Message);
+    }
+
+    [Fact]
+    public async Task TestOnlyExternalUrlServiceAllowsPublicIpv6Literal()
+    {
+        var toolConfig = _mcpTools.Tools.First(t => t.Name == "web_fetch");
+        const string url = "https://[2606:4700::6810:a426]/";
+
+        // Only the URL check runs here: the pipeline's later steps are not exercised.
+        var check = toolConfig.PreProcessSteps.First(step => step.ServiceType == ToolServiceType.OnlyExternalUrlService);
+        var service = new OnlyExternalUrlService();
+
+        Assert.Equal(url, await service.ProcessAsync(url, url, check, null, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1", "http://internal.example/")]
+    [InlineData("10.0.0.5", "http://internal.example/")]
+    [InlineData("::1", "http://internal.example/")]
+    public async Task TestOnlyExternalUrlServiceBlocksResolvedPrivateAddress(string resolved, string url)
+    {
+        var check = new ToolStepConfig { ServiceType = ToolServiceType.OnlyExternalUrlService };
+        var service = new OnlyExternalUrlService(null,
+            (_, _) => Task.FromResult(new[] { IPAddress.Parse(resolved) }));
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(
+            () => service.ProcessAsync(url, url, check, null, CancellationToken.None));
+
+        Assert.Contains("Blocked request host", exception.Message);
+    }
+
+    [Fact]
+    public async Task TestOnlyExternalUrlServiceAllowsPublicResolvedAddress()
+    {
+        var check = new ToolStepConfig { ServiceType = ToolServiceType.OnlyExternalUrlService };
+        var service = new OnlyExternalUrlService(null,
+            (_, _) => Task.FromResult(new[] { IPAddress.Parse("93.184.216.34") }));
+
+        Assert.Equal("http://public.example/",
+            await service.ProcessAsync("http://public.example/", "http://public.example/", check, null, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task TestOnlyExternalUrlServiceAllowsUnresolvableHost()
+    {
+        var check = new ToolStepConfig { ServiceType = ToolServiceType.OnlyExternalUrlService };
+        var service = new OnlyExternalUrlService(null,
+            (_, _) => throw new SocketException((int)SocketError.HostNotFound));
+
+        // Unresolvable is not blocked here: the fetch step reports the real error.
+        Assert.Equal("http://missing.example/",
+            await service.ProcessAsync("http://missing.example/", "http://missing.example/", check, null, CancellationToken.None));
+    }
+
+    private sealed class StubHandler(HttpStatusCode status, Uri? location) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            // Redirect only the first hop; the target answers 200 so the loop terminates.
+            return request.RequestUri!.Host == "redirector.example"
+                ? Task.FromResult(new HttpResponseMessage(status) { Headers = { Location = location } })
+                : Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        }
+    }
+
+    private static OnlyExternalUrlService ServiceWithStub(HttpStatusCode status, Uri? location)
+        => new(new HttpClientFactoryStub(new HttpClient(new StubHandler(status, location))));
+
+    private sealed class HttpClientFactoryStub(HttpClient client) : IHttpClientFactory
+    {
+        public HttpClient CreateClient(string name) => client;
+    }
+
+    [Theory]
+    [InlineData("http://127.0.0.1/")]
+    [InlineData("http://10.0.0.5/")]
+    public async Task TestOnlyExternalUrlServiceBlocksRedirectToInternalAddress(string location)
+    {
+        var check = new ToolStepConfig { ServiceType = ToolServiceType.OnlyExternalUrlService };
+        var service = ServiceWithStub(HttpStatusCode.Found, new Uri(location));
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(
+            () => service.ProcessAsync("http://redirector.example/", "http://redirector.example/", check, null, CancellationToken.None));
+
+        Assert.Contains("Blocked request host", exception.Message);
+    }
+
+    [Fact]
+    public async Task TestOnlyExternalUrlServiceAllowsRedirectToPublicAddress()
+    {
+        var check = new ToolStepConfig { ServiceType = ToolServiceType.OnlyExternalUrlService };
+        var service = ServiceWithStub(HttpStatusCode.Found, new Uri("http://public.example/"));
+
+        // The probe validates hops only; the original input comes back unchanged.
+        Assert.Equal("http://redirector.example/",
+            await service.ProcessAsync("http://redirector.example/", "http://redirector.example/", check, null, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task TestOnlyExternalUrlServiceRejectsRedirectLoop()
+    {
+        var check = new ToolStepConfig { ServiceType = ToolServiceType.OnlyExternalUrlService };
+        var service = ServiceWithStub(HttpStatusCode.Found, new Uri("http://redirector.example/loop"));
+
+        var exception = await Assert.ThrowsAsync<ArgumentException>(
+            () => service.ProcessAsync("http://redirector.example/", "http://redirector.example/", check, null, CancellationToken.None));
+
+        Assert.Contains("Too many redirects", exception.Message);
     }
 
     [Fact]
