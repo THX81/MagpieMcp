@@ -24,7 +24,6 @@ public class McpToolsModel
     public IReadOnlyCollection<McpToolModel> Tools { get; set; } = [];
     public Dictionary<string, string> DefaultHeaders { get; set; } = [];
     public Dictionary<string, string> PromptInjectionPatterns { get; set; } = [];
-
 }
 
 /// <summary>
@@ -59,6 +58,9 @@ public class ToolStepConfig
     public ToolServiceType ServiceType { get; set; }
     public string UrlTemplate { get; set; } = string.Empty;
     public Dictionary<string, string> Headers { get; set; } = [];
+
+    /// Named HttpClient to use ("default", or "render" for slow JS-rendering steps).
+    public string ClientName { get; set; } = string.Empty;
 
     /// Default number of results when the caller does not ask for a count.
     public int ResultsCount { get; set; }

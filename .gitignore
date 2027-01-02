@@ -5,6 +5,11 @@
 **/bin
 **/obj
 **/node_modules
+**/__pycache__
+*.pyc
+# Local secrets; .env.example is the committed template
+.env
+**/TestResults/
 .mcp.json
 .claude/
 **/vstest-*.trx

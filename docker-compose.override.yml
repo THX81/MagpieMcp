@@ -3,3 +3,12 @@ services:
     ports:
       # loopback only: debug SearXNG from the host without exposing it on all interfaces
       - "127.0.0.1:8080:8080"
+
+  # Only used when a renderer profile is enabled; matches appsettings.json dev templates.
+  renderer-lightpanda:
+    ports:
+      - "127.0.0.1:8081:8080"
+
+  renderer-chromium:
+    ports:
+      - "127.0.0.1:8082:8080"

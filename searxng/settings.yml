@@ -1,6 +1,6 @@
 use_default_settings: true
 server:
-    secret_key: "9c366fcf-eecd-4f2b-9adc-0d813879e189" # random, change this
+    secret_key: "${SEARXNG_SECRET}" # value comes from .env via docker compose
 search:
   safe_search: 1
   default_lang: "en"

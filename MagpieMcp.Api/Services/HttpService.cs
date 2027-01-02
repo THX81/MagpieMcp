@@ -24,7 +24,8 @@ public class HttpService(
 
         var url = BuildUrl(config.UrlTemplate, input, args);
 
-        using var client = httpClientFactory.CreateClient("default");
+        var clientName = string.IsNullOrWhiteSpace(config.ClientName) ? "default" : config.ClientName;
+        using var client = httpClientFactory.CreateClient(clientName);
 
         // Headers belong to the request, not to the pooled client: the "default" client is shared
         // by every tool, so mutating its defaults would leak one tool's headers into another.
@@ -42,7 +43,16 @@ public class HttpService(
         {
             var statusCode = (int)response.StatusCode;
             var reason = response.ReasonPhrase ?? response.StatusCode.ToString();
-            throw new HttpRequestException($"HTTP {statusCode}: {reason}");
+
+            // The status line alone ("HTTP 502: Bad Gateway") tells a harness nothing; the body
+            // is a one-line reason written by our own services. Bounded so a remote error page
+            // cannot be echoed into the tool result.
+            var detail = await response.Content.ReadAsStringAsync(cancellationToken);
+            detail = detail.Trim().Replace("\r", " ").Replace("\n", " ");
+            if (detail.Length > 200)
+                detail = detail[..200];
+
+            throw new HttpRequestException(detail.Length > 0 ? $"HTTP {statusCode}: {detail}" : $"HTTP {statusCode}: {reason}");
         }
 
         var content = await response.Content.ReadAsStringAsync(cancellationToken);

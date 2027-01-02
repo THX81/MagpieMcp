@@ -4,15 +4,15 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "5066:5066"
+      - "${MCP_API_PORT:-5066}:5066"
     environment:
       - ASPNETCORE_ENVIRONMENT=Production
-      - McpTools__Tools__0__PreProcessSteps__0__UrlTemplate=http://searxng:8080/search?q={query}&format=json{&pageno=page}{&time_range}
     depends_on:
       searxng:
         condition: service_healthy
     networks:
-      - mcp-internal  # Can only talk to SearXNG, no outbound internet
+      - mcp-internal  # Talks to SearXNG; mcp-internal also gives it outbound internet for fetching pages
+      - renderers     # Optional page renderers; not started unless a profile is enabled
     restart: unless-stopped
     # Resource limits
     mem_limit: 128m
@@ -33,6 +33,8 @@ services:
     # No host ports exposed - only reachable from mcp-api via internal network
     environment:
       - SEARXNG_BASE_URL=http://searxng:8080/
+      # Read by searxng/settings.yml; the value itself lives in .env, which is not committed.
+      - SEARXNG_SECRET=${SEARXNG_SECRET:?Set SEARXNG_SECRET in .env (any long random string)}
     healthcheck:
       test: ["CMD", "wget", "--spider", "--quiet", "http://localhost:8080/healthz"]
       interval: 10s
@@ -56,6 +58,79 @@ services:
     cap_drop:
       - ALL
 
+  # Page renderers for JavaScript-heavy sites. Opt-in through profiles, so the default
+  # `docker compose up` starts only searxng and mcp-api:
+  #   docker compose --profile lightpanda up -d --build
+  #   docker compose --profile chromium   up -d --build
+  renderer-lightpanda:
+    profiles: ["lightpanda"]
+    build:
+      context: ./renderer/lightpanda
+    environment:
+      - LIGHTPANDA_DISABLE_TELEMETRY=true
+      - RENDERER_SETTLE_MS=3000
+      - RENDERER_TIMEOUT_MS=45000
+    # No host ports exposed - only reachable from mcp-api
+    networks:
+      # Both renderers answer to the same name, so mcp-api needs to know only "renderer";
+      # which engine replies depends on the profile that was started.
+      renderers:
+        aliases:
+          - renderer
+    restart: unless-stopped
+    # Resource limits
+    mem_limit: 512m
+    cpus: 1.0
+    # Security hardening
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  renderer-chromium:
+    profiles: ["chromium"]
+    build:
+      context: ./renderer/chromium
+    environment:
+      - RENDERER_SETTLE_MS=3000
+      - RENDERER_TIMEOUT_MS=45000
+      - RENDERER_MAX_CONCURRENCY=2
+      - RENDERER_IDLE_CLOSE_S=60
+    # No host ports exposed - only reachable from mcp-api
+    networks:
+      # Both renderers answer to the same name, so mcp-api needs to know only "renderer";
+      # which engine replies depends on the profile that was started.
+      renderers:
+        aliases:
+          - renderer
+    restart: unless-stopped
+    # Resource limits
+    mem_limit: 1g
+    cpus: 2.0
+    # Security hardening. Chromium needs a writable profile directory, hence the larger /tmp.
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
 networks:
   mcp-internal:
     # Isolated bridge - no outbound internet
@@ -63,4 +138,8 @@ networks:
     #internal: true
   searxng-egress:
     # Bridge with internet access for SearXNG to reach search engines
+    driver: bridge
+  renderers:
+    # mcp-api to the page renderers; the renderers reach the internet through it.
+    # Kept apart from mcp-internal so a renderer cannot reach SearXNG.
     driver: bridge

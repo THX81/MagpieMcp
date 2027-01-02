@@ -34,7 +34,6 @@ public static class Startup
         // Services
         services.AddSingleton<IMcpToolsService, McpToolsService>();
 
-        // Register new tool services
         services.AddSingleton<IToolService, OnlyExternalUrlService>();
         services.AddSingleton<IToolService, HttpService>();
         services.AddSingleton<IToolService, HtmlSanitizationService>();
@@ -43,8 +42,32 @@ public static class Startup
         services.AddSingleton<IToolService, SearXngJsonToMarkdownService>();
         services.AddSingleton<IToolService, InjectionSanitizationService>();
 
-        // The URL check chases redirects itself, so it needs its own client: auto-redirect off,
-        // each hop is validated instead. Owned by OnlyExternalUrlService.
+        // Http clients: both share one handler configuration.
+        HttpClientHandler BuildHandler() => new()
+        {
+            AllowAutoRedirect = true,
+            MaxAutomaticRedirections = 5,
+            // Do NOT disable SSL verification in production
+            ServerCertificateCustomValidationCallback = null,
+        };
+
+        services.AddHttpClient("default", httpClient =>
+        {
+            // Plain HTTP fetches: fail fast.
+            httpClient.Timeout = TimeSpan.FromSeconds(10);
+            foreach (var header in mcpTools.DefaultHeaders)
+            {
+                httpClient.DefaultRequestHeaders.Add(header.Key, header.Value);
+            }
+        })
+        .ConfigurePrimaryHttpMessageHandler(BuildHandler);
+
+        // Rendering runs JavaScript, which legitimately takes longer than a plain GET.
+        services.AddHttpClient("render", httpClient => httpClient.Timeout = TimeSpan.FromSeconds(60))
+        .ConfigurePrimaryHttpMessageHandler(BuildHandler);
+
+        // Owned by OnlyExternalUrlService: it probes the URL and chases redirects itself,
+        // so this client must not auto-redirect (each hop is checked instead).
         services.AddHttpClient("external", httpClient =>
         {
             httpClient.Timeout = TimeSpan.FromSeconds(10);
@@ -54,24 +77,6 @@ public static class Startup
             }
         })
         .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-
-        // Http Client
-        services.AddHttpClient("default", httpClient =>
-        {
-            httpClient.Timeout = TimeSpan.FromSeconds(10);
-            foreach (var header in mcpTools.DefaultHeaders)
-            {
-                httpClient.DefaultRequestHeaders.Add(header.Key, header.Value);
-            }
-        })
-        .ConfigurePrimaryHttpMessageHandler(() =>
-            new HttpClientHandler
-            {
-                AllowAutoRedirect = true,
-                MaxAutomaticRedirections = 5,
-                // Do NOT disable SSL verification in production
-                ServerCertificateCustomValidationCallback = null,
-            });
 
         // Add CORS Services
         if (corsSettings.Enabled)
